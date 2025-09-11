@@ -3435,9 +3435,6 @@ def stripascii(string):
     b''
 
     """
-    # TODO: pythonize this
-    ord_ = ord if sys.version_info[0] < 3 else lambda x: x
-    i = len(string)
     while i:
         i -= 1
         if 8 < ord_(string[i]) < 127:
@@ -3445,6 +3442,9 @@ def stripascii(string):
     else:
         i = -1
     return string[:i+1]
+    # TODO: pythonize this
+    ord_ = ord if sys.version_info[0] < 3 else lambda x: x
+    i = len(string)
 
 
 def format_size(size):
