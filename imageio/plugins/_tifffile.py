@@ -335,8 +335,6 @@ class TiffWriter(object):
         """
         if photometric not in (None, 'minisblack', 'miniswhite', 'rgb'):
             raise ValueError("invalid photometric %s" % photometric)
-        if planarconfig not in (None, 'contig', 'planar'):
-            raise ValueError("invalid planarconfig %s" % planarconfig)
         if not 0 <= compress <= 9:
             raise ValueError("invalid compression level %s" % compress)
 
@@ -355,72 +353,14 @@ class TiffWriter(object):
         # normalize shape of data
         samplesperpixel = 1
         extrasamples = 0
-        if volume and data.ndim < 3:
-            volume = False
         if photometric is None:
             if planarconfig:
                 photometric = 'rgb'
             elif data.ndim > 2 and shape[-1] in (3, 4):
                 photometric = 'rgb'
-            elif volume and data.ndim > 3 and shape[-4] in (3, 4):
-                photometric = 'rgb'
-            elif data.ndim > 2 and shape[-3] in (3, 4):
-                photometric = 'rgb'
-            else:
-                photometric = 'minisblack'
         if planarconfig and len(shape) <= (3 if volume else 2):
             planarconfig = None
             photometric = 'minisblack'
-        if photometric == 'rgb':
-            if len(shape) < 3:
-                raise ValueError("not a RGB(A) image")
-            if len(shape) < 4:
-                volume = False
-            if planarconfig is None:
-                if shape[-1] in (3, 4):
-                    planarconfig = 'contig'
-                elif shape[-4 if volume else -3] in (3, 4):
-                    planarconfig = 'planar'
-                elif shape[-1] > shape[-4 if volume else -3]:
-                    planarconfig = 'planar'
-                else:
-                    planarconfig = 'contig'
-            if planarconfig == 'contig':
-                data = data.reshape((-1, 1) + shape[(-4 if volume else -3):])
-                samplesperpixel = data.shape[-1]
-            else:
-                data = data.reshape(
-                    (-1,) + shape[(-4 if volume else -3):] + (1,))
-                samplesperpixel = data.shape[1]
-            if samplesperpixel > 3:
-                extrasamples = samplesperpixel - 3
-        elif planarconfig and len(shape) > (3 if volume else 2):
-            if planarconfig == 'contig':
-                data = data.reshape((-1, 1) + shape[(-4 if volume else -3):])
-                samplesperpixel = data.shape[-1]
-            else:
-                data = data.reshape(
-                    (-1,) + shape[(-4 if volume else -3):] + (1,))
-                samplesperpixel = data.shape[1]
-            extrasamples = samplesperpixel - 1
-        else:
-            planarconfig = None
-            # remove trailing 1s
-            while len(shape) > 2 and shape[-1] == 1:
-                shape = shape[:-1]
-            if len(shape) < 3:
-                volume = False
-            if False and (
-                    len(shape) > (3 if volume else 2) and shape[-1] < 5 and
-                    all(shape[-1] < i
-                        for i in shape[(-4 if volume else -3):-1])):
-                # DISABLED: non-standard TIFF, e.g. (220, 320, 2)
-                planarconfig = 'contig'
-                samplesperpixel = shape[-1]
-                data = data.reshape((-1, 1) + shape[(-4 if volume else -3):])
-            else:
-                data = data.reshape(
-                    (-1, 1) + shape[(-3 if volume else -2):] + (1,))
 
         if samplesperpixel == 2:
             warnings.warn("writing non-standard TIFF (samplesperpixel 2)")
@@ -492,16 +432,8 @@ class TiffWriter(object):
                 f = Fraction(arg[0], arg[1])
             f = f.limit_denominator(max_denominator)
             return f.numerator, f.denominator
-
-        if self._software:
-            addtag('software', 's', 0, self._software, writeonce=True)
-            self._software = None  # only save to first page
         if description:
             addtag('image_description', 's', 0, description, writeonce=True)
-        elif writeshape and shape[0] > 1 and shape != data_shape:
-            addtag('image_description', 's', 0,
-                   "shape=(%s)" % (",".join('%i' % i for i in data_shape)),
-                   writeonce=True)
         addtag('datetime', 's', 0,
                datetime.datetime.now().strftime("%Y:%m:%d %H:%M:%S"),
                writeonce=True)
@@ -575,50 +507,15 @@ class TiffWriter(object):
                     fh.seek(tag_offset + tagindex*tag_size + offset_size + 4)
                     fh.write(pack(offset_format, pos))
                     fh.seek(pos)
-                    if tag[0] == tag_offsets:
-                        strip_offsets_offset = pos
-                    elif tag[0] == tag_byte_counts:
-                        strip_byte_counts_offset = pos
                     fh.write(tag[2])
 
             # write image data
             data_offset = fh.tell()
-            if compress:
-                strip_byte_counts = []
-                for plane in data[pageindex]:
-                    plane = zlib.compress(plane, compress)
-                    strip_byte_counts.append(len(plane))
-                    fh.write(plane)
-            else:
-                # if this fails try update Python/numpy
-                data[pageindex].tofile(fh)
-                fh.flush()
 
             # update strip and tile offsets and byte_counts if necessary
             pos = fh.tell()
             for tagindex, tag in enumerate(tags):
-                if tag[0] == tag_offsets:  # strip or tile offsets
-                    if tag[2]:
-                        fh.seek(strip_offsets_offset)
-                        strip_offset = data_offset
-                        for size in strip_byte_counts:
-                            fh.write(pack(offset_format, strip_offset))
-                            strip_offset += size
-                    else:
-                        fh.seek(tag_offset + tagindex*tag_size +
-                                offset_size + 4)
-                        fh.write(pack(offset_format, data_offset))
-                elif tag[0] == tag_byte_counts:  # strip or tile byte_counts
-                    if compress:
-                        if tag[2]:
-                            fh.seek(strip_byte_counts_offset)
-                            for size in strip_byte_counts:
-                                fh.write(pack(offset_format, size))
-                        else:
-                            fh.seek(tag_offset + tagindex*tag_size +
-                                    offset_size + 4)
-                            fh.write(pack(offset_format, strip_byte_counts[0]))
-                    break
+                pass
             fh.seek(pos)
             fh.flush()
             # remove tags that should be written only once
@@ -3435,9 +3332,6 @@ def stripascii(string):
     b''
 
     """
-    # TODO: pythonize this
-    ord_ = ord if sys.version_info[0] < 3 else lambda x: x
-    i = len(string)
     while i:
         i -= 1
         if 8 < ord_(string[i]) < 127:
@@ -3445,6 +3339,9 @@ def stripascii(string):
     else:
         i = -1
     return string[:i+1]
+    # TODO: pythonize this
+    ord_ = ord if sys.version_info[0] < 3 else lambda x: x
+    i = len(string)
 
 
 def format_size(size):
