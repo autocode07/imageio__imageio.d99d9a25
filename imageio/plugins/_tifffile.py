@@ -2638,8 +2638,10 @@ class FileHandle(object):
         return self._size
 
     @property
+    @property
     def closed(self):
-        return self._fh is None
+        """Return True if file is closed."""
+        return self._fh is None or self._fh.closed
 
 
 def read_bytes(fh, byteorder, dtype, count):
