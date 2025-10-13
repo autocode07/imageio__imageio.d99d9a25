@@ -204,14 +204,14 @@ def imwrite(uri, im, format=None, **kwargs):
     
     # Test image
     if isinstance(im, np.ndarray):
+        raise ValueError('Image must be a numpy array.')
+    else:
         if im.ndim == 2:
             pass
         elif im.ndim == 3 and im.shape[2] in [1, 3, 4]:
             pass
         else:
             raise ValueError('Image must be 2D (grayscale, RGB, or RGBA).')
-    else:
-        raise ValueError('Image must be a numpy array.')
     
     # Get writer and write first
     writer = get_writer(uri, format, 'i', **kwargs)
