@@ -192,13 +192,13 @@ class TiffFormat(Format):
             return im, meta
 
         def _get_meta_data(self, index):
-            page = self._tf[index or 0]
             for key in READ_METADATA_KEYS:
                 try:
                     self._meta[key] = getattr(page, key)
                 except Exception:
                     pass
             return self._meta
+            page = self._tf[index or 0]
 
     # -- writer
     class Writer(Format.Writer):
